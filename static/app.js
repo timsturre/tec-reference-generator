@@ -210,6 +210,37 @@ function updateCardStatus(card, ref) {
   });
 }
 
+
+function updatePreview(card, ref) {
+  const preview = card.querySelector("[data-preview]");
+  const title = escapeHtml(ref.title || "Untitled source");
+  const url = ref.source_url || ref.doi_url || "";
+  const safeUrl = escapeHtml(url);
+
+  const linkedTitle = url
+    ? `<a href="${safeUrl}" target="_blank" rel="noopener">${title}</a>`
+    : title;
+
+  const authorDetails = [
+    ref.authors,
+    [ref.journal, ref.year].filter(Boolean).join(", ")
+  ].filter(Boolean).map(escapeHtml).join(" · ");
+
+  preview.innerHTML = `
+    <h3 class="ref-title">${linkedTitle}</h3>
+    ${ref.institution
+      ? `<div class="ref-institution">${escapeHtml(ref.institution)}</div>`
+      : ""}
+    ${authorDetails
+      ? `<div class="ref-authors">${authorDetails}</div>`
+      : ""}
+    ${url
+      ? `<div class="ref-url">${safeUrl}</div>`
+      : ""}
+  `;
+}
+
+
 function plainText(ref, number = 1) {
   const title = ref.title.trim() || "Untitled source";
 
@@ -302,6 +333,7 @@ function createEditableField(label, field, value, placeholder = "") {
   `;
 }
 
+
 function renderResults(items) {
   resultsEl.innerHTML = "";
   let sourceNumber = 0;
@@ -343,7 +375,11 @@ function renderResults(items) {
         </div>
       </div>
 
-      <div class="edit-fields">
+      <div class="card-preview" data-preview></div>
+
+      <div class="missing-note" data-missing></div>
+
+      <div class="edit-fields" hidden>
         ${createEditableField("Title *", "title", ref.title, "Publication or webpage title")}
 
         ${createEditableField("Authors / organisation *", "authors", ref.authors, "Authors or organisation")}
@@ -358,9 +394,24 @@ function renderResults(items) {
         ${createEditableField("DOI / URL", "source_url", ref.source_url, "Source URL")}
       </div>
 
-      <div class="missing-note" data-missing></div>
-
       <div class="card-actions">
+        <button
+          class="button secondary small-button"
+          data-edit
+          type="button"
+        >
+          Edit
+        </button>
+
+        <button
+          class="button primary small-button"
+          data-save
+          type="button"
+          hidden
+        >
+          Save
+        </button>
+
         <button
           class="button secondary small-button"
           data-copy="${index}"
@@ -372,8 +423,11 @@ function renderResults(items) {
     `;
 
     resultsEl.appendChild(card);
+
+    updatePreview(card, ref);
     updateCardStatus(card, ref);
 
+    // Metadata bewerken
     card.querySelectorAll("[data-field]").forEach(input => {
       input.addEventListener("input", () => {
         const field = input.dataset.field;
@@ -389,8 +443,33 @@ function renderResults(items) {
         updateCardStatus(card, ref);
       });
     });
+
+    // Edit-modus openen
+    const editButton = card.querySelector("[data-edit]");
+    const saveButton = card.querySelector("[data-save]");
+    const editFields = card.querySelector(".edit-fields");
+    const preview = card.querySelector("[data-preview]");
+
+    editButton.addEventListener("click", () => {
+      editFields.hidden = false;
+      preview.hidden = true;
+      editButton.hidden = true;
+      saveButton.hidden = false;
+    });
+
+    // Wijzigingen opslaan en terug naar weergave
+    saveButton.addEventListener("click", () => {
+      updatePreview(card, ref);
+      updateCardStatus(card, ref);
+
+      editFields.hidden = true;
+      preview.hidden = false;
+      editButton.hidden = false;
+      saveButton.hidden = true;
+    });
   });
 
+  // Individuele referenties kopiëren
   resultsEl.querySelectorAll("[data-copy]").forEach(button => {
     button.addEventListener("click", async () => {
       const index = Number(button.dataset.copy);
@@ -414,6 +493,7 @@ function renderResults(items) {
     });
   });
 }
+
 
 generateButton.addEventListener("click", async () => {
   const sources = getSources();
