@@ -1,9 +1,11 @@
+
 const textarea = document.getElementById("dois");
 const count = document.getElementById("input-count");
 const statusEl = document.getElementById("status");
 const generateButton = document.getElementById("generate");
 const resultsSection = document.getElementById("results-section");
 const resultsEl = document.getElementById("results");
+const previewEl = document.getElementById("substack-preview");
 
 let currentResults = [];
 
@@ -46,6 +48,7 @@ function escapeHtml(value) {
   })[c]);
 }
 
+// Plain-text version for Substack clipboard fallback
 function plainText(ref, number = 1) {
   const authorDetails = [
     ref.authors,
@@ -59,9 +62,11 @@ function plainText(ref, number = 1) {
   ];
 
   if (ref.doi_url) lines.push(`DOI: ${ref.doi_url}`);
+
   return lines.filter(Boolean).join("\n");
 }
 
+// Rich HTML version for Substack clipboard
 function htmlText(ref, number = 1) {
   const authorDetails = [
     ref.authors,
@@ -87,6 +92,7 @@ function htmlText(ref, number = 1) {
   `;
 }
 
+// Copy references as both rich HTML and plain text
 async function copyRichText(refs, startNumber = 1) {
   const plain = refs
     .map((ref, index) => plainText(ref, startNumber + index))
@@ -101,12 +107,23 @@ async function copyRichText(refs, startNumber = 1) {
       "text/html": new Blob([html], { type: "text/html" }),
       "text/plain": new Blob([plain], { type: "text/plain" })
     });
+
     await navigator.clipboard.write([item]);
   } else {
     await navigator.clipboard.writeText(plain);
   }
 }
 
+// Generate the plain-text preview
+function updateSubstackPreview() {
+  const valid = currentResults.filter(item => !item.error);
+
+  previewEl.textContent = valid
+    .map((ref, index) => plainText(ref, index + 1))
+    .join("\n\n");
+}
+
+// Render source cards
 function renderResults(items) {
   resultsEl.innerHTML = "";
   let sourceNumber = 0;
@@ -118,41 +135,72 @@ function renderResults(items) {
     if (ref.error) {
       card.innerHTML = `
         <strong>${escapeHtml(ref.requested_doi || "DOI")}</strong>
-        ${escapeHtml(ref.error)}
+        <p>${escapeHtml(ref.error)}</p>
       `;
     } else {
       sourceNumber++;
+
       const number = String(sourceNumber).padStart(2, "0");
+
+      const title = escapeHtml(ref.title);
+      const doi = escapeHtml(ref.doi_url);
+
+      const linkedTitle = ref.doi_url
+        ? `<a href="${doi}" target="_blank" rel="noopener">${title}</a>`
+        : title;
+
       const authorDetails = [
         ref.authors,
         [ref.journal, ref.year].filter(Boolean).join(", ")
       ].filter(Boolean).join(" · ");
 
-      const title = escapeHtml(ref.title);
-      const doi = escapeHtml(ref.doi_url);
-      const linkedTitle = ref.doi_url
-        ? `<a href="${doi}" target="_blank" rel="noopener">${title}</a>`
-        : title;
+      const oaStatus = escapeHtml(ref.oa_status || "");
 
       card.innerHTML = `
-        <div class="ref-number">${number}</div>
+        <div class="card-topline">
+          <span class="source-type">Research publication</span>
+          <span class="ref-number">${number}</span>
+        </div>
+
         <h3 class="ref-title">${linkedTitle}</h3>
-        <div class="ref-institution">${escapeHtml(ref.institution)}</div>
-        <div class="ref-authors">${escapeHtml(authorDetails)}</div>
-        <div class="card-actions">
-          <button class="button secondary small-button" data-copy="${index}" type="button">
+
+        <div class="ref-authors">
+          ${escapeHtml(authorDetails)}
+        </div>
+
+        <div class="ref-institution">
+          ${escapeHtml(ref.institution)}
+        </div>
+
+        <div class="card-bottom">
+          <div class="card-metadata">
+            ${ref.doi_url
+              ? `<a class="doi-link" href="${doi}" target="_blank" rel="noopener">View DOI</a>`
+              : ""}
+            ${oaStatus
+              ? `<span class="oa-status">${oaStatus}</span>`
+              : ""}
+          </div>
+
+          <button
+            class="button secondary small-button"
+            data-copy="${index}"
+            type="button">
             Copy reference
           </button>
         </div>
       `;
     }
+
     resultsEl.appendChild(card);
   });
 
+  // Individual copy buttons
   resultsEl.querySelectorAll("[data-copy]").forEach(button => {
     button.addEventListener("click", async () => {
       const index = Number(button.dataset.copy);
       const ref = currentResults[index];
+
       const number = currentResults
         .slice(0, index + 1)
         .filter(item => !item.error).length;
@@ -171,6 +219,7 @@ function renderResults(items) {
   });
 }
 
+// Generate references
 generateButton.addEventListener("click", async () => {
   const dois = getDois();
 
@@ -178,6 +227,7 @@ generateButton.addEventListener("click", async () => {
     statusEl.textContent = "Enter at least one DOI.";
     return;
   }
+
   if (dois.length > 50) {
     statusEl.textContent = "Please enter no more than 50 DOIs at a time.";
     return;
@@ -185,7 +235,9 @@ generateButton.addEventListener("click", async () => {
 
   generateButton.disabled = true;
   generateButton.textContent = "Retrieving…";
-  statusEl.textContent = `Retrieving ${dois.length} publication${dois.length === 1 ? "" : "s"} from OpenAlex…`;
+
+  statusEl.textContent =
+    `Retrieving ${dois.length} publication${dois.length === 1 ? "" : "s"} from OpenAlex…`;
 
   try {
     const response = await fetch("/api/references", {
@@ -193,41 +245,60 @@ generateButton.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ dois })
     });
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`);
+    }
 
     const data = await response.json();
+
     currentResults = data.results || [];
+
     renderResults(currentResults);
+    updateSubstackPreview();
+
     resultsSection.hidden = false;
 
     const failed = currentResults.filter(item => item.error).length;
+
     statusEl.textContent =
       `${currentResults.length - failed} reference(s) retrieved` +
       `${failed ? ` · ${failed} issue(s)` : ""}.`;
 
-    resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    resultsSection.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+
   } catch (error) {
-    statusEl.textContent = `Could not generate references: ${error.message}`;
+    statusEl.textContent =
+      `Could not generate references: ${error.message}`;
+
   } finally {
     generateButton.disabled = false;
     generateButton.textContent = "Generate references";
   }
 });
 
+// Copy all references for Substack
 document.getElementById("copy-all").addEventListener("click", async () => {
   const valid = currentResults.filter(item => !item.error);
+
   if (!valid.length) return;
 
   const button = document.getElementById("copy-all");
+
   try {
     await copyRichText(valid);
     button.textContent = "Copied";
+
   } catch (error) {
-    statusEl.textContent = `Could not copy references: ${error.message}`;
+    statusEl.textContent =
+      `Could not copy references: ${error.message}`;
   }
 
   setTimeout(() => {
-    button.textContent = "Copy all";
+    button.textContent = "Copy all references";
   }, 1300);
 });
 
