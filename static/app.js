@@ -90,13 +90,13 @@ function htmlText(ref, number = 1) {
     : `<strong>${title}</strong>`;
 
   return `
-    <p style="margin:0 0 8px 0;">
-      <span style="color:#999999;">${String(number).padStart(2, "0")}.</span>
-      ${linkedTitle}
-    </p>
-    ${institution ? `<p style="margin:0 0 4px 0;">${institution}</p>` : ""}
-    ${authors ? `<p style="margin:0 0 6px 0;"><em>${authors}</em></p>` : ""}
-  `;
+  <p style="margin:0 0 12px 0; line-height:1.45;">
+    <span style="color:#999999;">${String(number).padStart(2, "0")}.</span>
+    ${linkedTitle}<br>
+    ${institution ? `${institution}<br>` : ""}
+    ${authors ? `<em>${authors}</em>` : ""}
+  </p>
+`;
 }
 
 async function copyRichText(refs, startNumber = 1) {
