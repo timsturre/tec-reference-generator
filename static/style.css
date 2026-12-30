@@ -36,6 +36,12 @@ body {
   margin-bottom: 28px;
 }
 
+.source-type {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .eyebrow {
   color: var(--teal);
   font-size: 11px;
