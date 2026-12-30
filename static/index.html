@@ -1,33 +1,54 @@
+
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TEC Reference Generator</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=0.5">
 </head>
 <body>
   <main class="shell">
     <header class="header">
       <div class="eyebrow">THE ERLENMEYER COLLECTIVE</div>
       <h1>Reference Generator</h1>
-      <p class="intro">Turn DOI identifiers into publication reference blocks, powered by OpenAlex.</p>
+      <p class="intro">
+        Turn DOI identifiers into publication reference blocks,
+        powered by OpenAlex.
+      </p>
     </header>
 
     <section class="panel input-panel">
       <label for="dois">
-  Reference list input
-  <span>Paste references including DOI · up to 50 DOIs</span>
-</label>
-      <textarea id="dois" placeholder="Paste your references here..."></textarea>
+        Reference list input
+        <span>Paste references including DOI · up to 50 DOIs</span>
+      </label>
+
+      <textarea
+        id="dois"
+        placeholder="Paste your references here..."
+      ></textarea>
+
       <div class="actions">
         <div id="input-count" class="muted">0 DOI entries</div>
+
         <div class="button-row">
-          <button id="clear" class="button secondary" type="button">Clear</button>
-          <button id="generate" class="button primary" type="button">Generate references</button>
+          <button id="clear" class="button secondary" type="button">
+            Clear
+          </button>
+
+          <button id="generate" class="button primary" type="button">
+            Generate references
+          </button>
         </div>
       </div>
-      <div id="status" class="status" role="status" aria-live="polite"></div>
+
+      <div
+        id="status"
+        class="status"
+        role="status"
+        aria-live="polite"
+      ></div>
     </section>
 
     <section id="results-section" class="results-section" hidden>
@@ -35,15 +56,38 @@
         <div>
           <div class="eyebrow">OUTPUT</div>
           <h2>Generated references</h2>
+          <p class="results-intro">
+            Review and edit the metadata before copying your references.
+          </p>
         </div>
-        <button id="copy-all" class="button primary" type="button">Copy all</button>
+
+        <button id="copy-all" class="button primary" type="button">
+          Copy all
+        </button>
       </div>
+
+      <div class="status-legend">
+        <span class="completion-badge complete">Complete</span>
+        <span>All essential metadata is available.</span>
+        <span class="completion-badge incomplete">Incomplete</span>
+        <span>One or more essential fields are missing.</span>
+      </div>
+
       <div id="results" class="results"></div>
-      <p class="footnote">Institution details are based on the first institution listed for the last author in OpenAlex. This is a metadata-based indicator, not necessarily the location where the research was conducted.</p>
+
+      <p class="footnote">
+        Title, authors, journal and year are considered essential
+        metadata for scientific publications. Institution details are
+        based on the first institution listed for the last author in
+        OpenAlex. This is a metadata-based indicator, not necessarily
+        the location where the research was conducted.
+        Incomplete references can also be copied.
+      </p>
     </section>
 
-    <footer>TEC Reference Generator · 0.2</footer>
+    <footer>TEC Reference Generator · 0.5</footer>
   </main>
-  <script src="/static/app.js"></script>
+
+  <script src="/static/app.js?v=0.5"></script>
 </body>
 </html>
