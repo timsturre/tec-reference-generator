@@ -1,5 +1,5 @@
 
-console.log("TEC REFERENCE GENERATOR - VERSION 0.5");
+console.log("TEC REFERENCE GENERATOR - VERSION 0.6");
 
 const textarea = document.getElementById("dois");
 const count = document.getElementById("input-count");
@@ -14,8 +14,8 @@ const requiredFields = ["title", "authors", "journal", "year"];
 
 const fieldLabels = {
   title: "title",
-  authors: "authors",
-  journal: "journal",
+  authors: "authors / organisation",
+  journal: "journal / publisher",
   year: "year"
 };
 
@@ -24,64 +24,95 @@ function normalizeDoi(input) {
   doi = doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
   doi = doi.replace(/^(?:dx\.)?doi\.org\//i, "");
   doi = doi.replace(/^doi:\s*/i, "");
-  doi = doi.replace(/[.,;!?]+$/, "");
-  return doi.trim();
+  return doi.replace(/[.,;:!?]+$/, "").trim();
 }
 
-function trackedDoiUrl(ref) {
-  if (!ref.doi_url) return "";
+function normalizeUrl(input) {
+  let url = input.trim();
 
-  try {
-    const url = new URL(ref.doi_url);
-    url.searchParams.set(
-      "utm_source",
-      "erlenmeyercollective.com"
-    );
-    return url.toString();
-  } catch {
-    return ref.doi_url;
+  url = url.replace(/[.,;:!?]+$/, "");
+
+  while (
+    url.endsWith(")") &&
+    (url.match(/\)/g) || []).length >
+    (url.match(/\(/g) || []).length
+  ) {
+    url = url.slice(0, -1);
   }
+
+  while (
+    url.endsWith("]") &&
+    (url.match(/\]/g) || []).length >
+    (url.match(/\[/g) || []).length
+  ) {
+    url = url.slice(0, -1);
+  }
+
+  return url;
 }
 
-function getDois() {
+function isDoiUrl(url) {
+  return /(?:doi\.org\/|^10\.\d{4,9}\/)/i.test(url);
+}
+
+function getSources() {
+  const text = textarea.value;
+  const found = [];
+
   const doiPattern = /10\.\d{4,9}\/[^\s<>"']+/gi;
-  const matches = textarea.value.match(doiPattern) || [];
-  const uniqueDois = new Map();
+  const urlPattern = /https?:\/\/[^\s<>"']+/gi;
 
-  matches.forEach(match => {
-    let doi = match.trim();
+  for (const match of text.matchAll(doiPattern)) {
+    const value = normalizeDoi(match[0]);
 
-    doi = doi.replace(/[.,;:!?]+$/, "");
+    found.push({
+      type: "doi",
+      value,
+      position: match.index
+    });
+  }
 
-    while (
-      doi.endsWith(")") &&
-      (doi.match(/\)/g) || []).length >
-      (doi.match(/\(/g) || []).length
-    ) {
-      doi = doi.slice(0, -1);
+  for (const match of text.matchAll(urlPattern)) {
+    const url = normalizeUrl(match[0]);
+
+    if (isDoiUrl(url)) {
+      continue;
     }
 
-    while (
-      doi.endsWith("]") &&
-      (doi.match(/\]/g) || []).length >
-      (doi.match(/\[/g) || []).length
-    ) {
-      doi = doi.slice(0, -1);
-    }
+    found.push({
+      type: "web",
+      value: url,
+      position: match.index
+    });
+  }
 
-    doi = normalizeDoi(doi);
+  found.sort((a, b) => a.position - b.position);
 
-    if (doi) {
-      uniqueDois.set(doi.toLowerCase(), doi);
+  const unique = new Map();
+
+  found.forEach(source => {
+    const key = source.type === "doi"
+      ? `doi:${source.value.toLowerCase()}`
+      : `web:${source.value.replace(/\/$/, "").toLowerCase()}`;
+
+    if (!unique.has(key)) {
+      unique.set(key, {
+        type: source.type,
+        value: source.value
+      });
     }
   });
 
-  return Array.from(uniqueDois.values());
+  return Array.from(unique.values());
 }
 
 function updateCount() {
-  const total = getDois().length;
-  count.textContent = `${total} DOI entr${total === 1 ? "y" : "ies"}`;
+  const sources = getSources();
+  const dois = sources.filter(item => item.type === "doi").length;
+  const websites = sources.filter(item => item.type === "web").length;
+
+  count.textContent =
+    `${sources.length} source(s) · ${dois} DOI(s) · ${websites} webpage(s)`;
 }
 
 textarea.addEventListener("input", updateCount);
@@ -118,6 +149,8 @@ function cleanMetadata(value) {
 }
 
 function prepareReference(ref) {
+  const sourceUrl = ref.source_url || ref.doi_url || "";
+
   return {
     ...ref,
     title: cleanMetadata(ref.title),
@@ -126,12 +159,23 @@ function prepareReference(ref) {
     year: cleanMetadata(ref.year),
     institution: cleanMetadata(ref.institution),
     doi_url: cleanMetadata(ref.doi_url),
+    source_url: sourceUrl,
     manually_edited: false
   };
 }
 
 function getMissingFields(ref) {
   return requiredFields.filter(field => !String(ref[field] ?? "").trim());
+}
+
+function referenceUrl(ref) {
+  if (ref.doi_url) {
+    const url = new URL(ref.doi_url);
+    url.searchParams.set("utm_source", "erlenmeyercollective.com");
+    return url.toString();
+  }
+
+  return ref.source_url || "";
 }
 
 function updateCardStatus(card, ref) {
@@ -150,22 +194,19 @@ function updateCardStatus(card, ref) {
     badge.textContent = "Incomplete";
     badge.className = "completion-badge incomplete";
 
-    const labels = missing.map(field => fieldLabels[field]);
-    missingNote.textContent = `Missing: ${labels.join(", ")}`;
+    missingNote.textContent =
+      `Missing: ${missing.map(field => fieldLabels[field]).join(", ")}`;
   }
 
   editedNote.hidden = !ref.manually_edited;
 
   card.querySelectorAll("[data-field]").forEach(input => {
     const field = input.dataset.field;
-    const isMissing = requiredFields.includes(field) &&
+    const isMissing =
+      requiredFields.includes(field) &&
       !String(ref[field] ?? "").trim();
 
     input.classList.toggle("field-missing", isMissing);
-    input.closest(".edit-field")?.classList.toggle(
-      "is-missing",
-      isMissing
-    );
   });
 }
 
@@ -183,8 +224,10 @@ function plainText(ref, number = 1) {
     authorDetails
   ];
 
-  if (ref.doi_url) {
-    lines.push(`DOI: ${trackedDoiUrl(ref)}`);
+  const url = referenceUrl(ref);
+
+  if (url) {
+    lines.push(`${ref.doi_url ? "DOI" : "URL"}: ${url}`);
   }
 
   return lines.filter(Boolean).join("\n");
@@ -198,10 +241,10 @@ function htmlText(ref, number = 1) {
     [ref.journal, ref.year].filter(Boolean).join(", ")
   );
 
-  const trackedUrl = escapeHtml(trackedDoiUrl(ref));
+  const url = escapeHtml(referenceUrl(ref));
 
-  const linkedTitle = ref.doi_url
-    ? `<a href="${trackedUrl}" style="color:inherit;text-decoration:none;"><strong>${title}</strong></a>`
+  const linkedTitle = url
+    ? `<a href="${url}" style="color:inherit;text-decoration:none;"><strong>${title}</strong></a>`
     : `<strong>${title}</strong>`;
 
   const authorDetails = [
@@ -266,10 +309,10 @@ function renderResults(items) {
   items.forEach((ref, index) => {
     const card = document.createElement("article");
 
-    if (ref.error) {
+    if (ref.error && !ref.source_url) {
       card.className = "reference-card error";
       card.innerHTML = `
-        <strong>${escapeHtml(ref.requested_doi || "DOI")}</strong>
+        <strong>${escapeHtml(ref.requested_doi || "Source")}</strong>
         <p>${escapeHtml(ref.error)}</p>
       `;
       resultsEl.appendChild(card);
@@ -277,14 +320,20 @@ function renderResults(items) {
     }
 
     sourceNumber++;
-
     card.className = "reference-card";
+
+    const sourceLabel = ref.source_type === "doi"
+      ? "Scientific publication"
+      : "Web source";
 
     card.innerHTML = `
       <div class="card-header">
-        <span class="ref-number">
-          ${String(sourceNumber).padStart(2, "0")}
-        </span>
+        <div>
+          <span class="ref-number">
+            ${String(sourceNumber).padStart(2, "0")}
+          </span>
+          <span class="source-type">${sourceLabel}</span>
+        </div>
 
         <div class="card-status">
           <span data-completion class="completion-badge"></span>
@@ -295,49 +344,18 @@ function renderResults(items) {
       </div>
 
       <div class="edit-fields">
-        ${createEditableField(
-          "Title *",
-          "title",
-          ref.title,
-          "Publication title"
-        )}
+        ${createEditableField("Title *", "title", ref.title, "Publication or webpage title")}
 
-        ${createEditableField(
-          "Authors / organisation",
-          "authors",
-          ref.authors,
-          "Authors or organisation"
-        )}
+        ${createEditableField("Authors / organisation *", "authors", ref.authors, "Authors or organisation")}
 
         <div class="edit-grid">
-          ${createEditableField(
-            "Journal / publisher",
-            "journal",
-            ref.journal,
-            "Journal or publisher"
-          )}
-
-          ${createEditableField(
-            "Year",
-            "year",
-            ref.year,
-            "Publication year"
-          )}
+          ${createEditableField("Journal / publisher *", "journal", ref.journal, "Journal or publisher")}
+          ${createEditableField("Year *", "year", ref.year, "Publication year")}
         </div>
 
-        ${createEditableField(
-          "Institution",
-          "institution",
-          ref.institution,
-          "Optional"
-        )}
+        ${createEditableField("Institution", "institution", ref.institution, "Optional")}
 
-        ${createEditableField(
-          "DOI / URL",
-          "doi_url",
-          ref.doi_url,
-          "https://doi.org/..."
-        )}
+        ${createEditableField("DOI / URL", "source_url", ref.source_url, "Source URL")}
       </div>
 
       <div class="missing-note" data-missing></div>
@@ -354,13 +372,19 @@ function renderResults(items) {
     `;
 
     resultsEl.appendChild(card);
-
     updateCardStatus(card, ref);
 
     card.querySelectorAll("[data-field]").forEach(input => {
       input.addEventListener("input", () => {
         const field = input.dataset.field;
         ref[field] = input.value.trim();
+
+        if (field === "source_url") {
+          ref.doi_url = ref.source_type === "doi"
+            ? input.value.trim()
+            : "";
+        }
+
         ref.manually_edited = true;
         updateCardStatus(card, ref);
       });
@@ -374,7 +398,7 @@ function renderResults(items) {
 
       const number = currentResults
         .slice(0, index + 1)
-        .filter(item => !item.error).length;
+        .filter(item => !item.error || item.source_url).length;
 
       try {
         await copyRichText([ref], number);
@@ -392,16 +416,17 @@ function renderResults(items) {
 }
 
 generateButton.addEventListener("click", async () => {
-  const dois = getDois();
+  const sources = getSources();
 
-  if (!dois.length) {
-    statusEl.textContent = "Enter at least one DOI.";
+  if (!sources.length) {
+    statusEl.textContent =
+      "No DOI or webpage URL found. Paste a reference list containing at least one URL or DOI.";
     return;
   }
 
-  if (dois.length > 50) {
+  if (sources.length > 50) {
     statusEl.textContent =
-      "Please enter no more than 50 DOIs at a time.";
+      "Please enter no more than 50 sources at a time.";
     return;
   }
 
@@ -409,13 +434,13 @@ generateButton.addEventListener("click", async () => {
   generateButton.textContent = "Retrieving…";
 
   statusEl.textContent =
-    `Retrieving ${dois.length} publication${dois.length === 1 ? "" : "s"} from OpenAlex…`;
+    `Retrieving metadata for ${sources.length} source(s)…`;
 
   try {
-    const response = await fetch("/api/references", {
+    const response = await fetch("/api/sources", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dois })
+      body: JSON.stringify({ sources })
     });
 
     if (!response.ok) {
@@ -424,21 +449,19 @@ generateButton.addEventListener("click", async () => {
 
     const data = await response.json();
 
-    currentResults = (data.results || []).map(ref =>
-      ref.error ? ref : prepareReference(ref)
-    );
+    currentResults = (data.results || []).map(prepareReference);
 
     renderResults(currentResults);
     resultsSection.hidden = false;
 
-    const failed = currentResults.filter(item => item.error).length;
-    const valid = currentResults.length - failed;
     const incomplete = currentResults.filter(
-      item => !item.error && getMissingFields(item).length > 0
+      item => getMissingFields(item).length > 0
     ).length;
 
+    const failed = currentResults.filter(item => item.error).length;
+
     statusEl.textContent =
-      `${valid} reference(s) retrieved` +
+      `${currentResults.length} source(s) processed` +
       `${incomplete ? ` · ${incomplete} incomplete` : ""}` +
       `${failed ? ` · ${failed} retrieval issue(s)` : ""}.`;
 
@@ -457,7 +480,9 @@ generateButton.addEventListener("click", async () => {
 });
 
 document.getElementById("copy-all").addEventListener("click", async () => {
-  const valid = currentResults.filter(item => !item.error);
+  const valid = currentResults.filter(
+    item => !item.error || item.source_url
+  );
 
   if (!valid.length) return;
 
