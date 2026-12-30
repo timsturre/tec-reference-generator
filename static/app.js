@@ -243,11 +243,13 @@ async function copyRichText(refs, startNumber = 1) {
 }
 
 function createEditableField(label, field, value, placeholder = "") {
+  const id = `field-${resultsEl.children.length}-${field}`;
+
   return `
     <div class="edit-field">
-      <label for="field-${field}">${label}</label>
+      <label for="${id}">${label}</label>
       <input
-        id="field-${field}"
+        id="${id}"
         type="text"
         data-field="${field}"
         value="${escapeHtml(value)}"
