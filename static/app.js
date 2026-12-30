@@ -1,3 +1,4 @@
+console.log("TEC REFERENCE GENERATOR - VERSION TEST 0.3");
 const textarea = document.getElementById("dois");
 const count = document.getElementById("input-count");
 const statusEl = document.getElementById("status");
