@@ -17,6 +17,15 @@ function normalizeDoi(input) {
   return doi.trim();
 }
 
+function trackedDoiUrl(ref) {
+  if (!ref.doi_url) return "";
+
+  const url = new URL(ref.doi_url);
+  url.searchParams.set("utm_source", "erlenmeyercollective.com");
+
+  return url.toString();
+}
+
 function getDois() {
   return textarea.value
     .split(/\r?\n/)
@@ -61,7 +70,8 @@ function plainText(ref, number = 1) {
     authorDetails
   ];
 
-  if (ref.doi_url) lines.push(`DOI: ${ref.doi_url}`);
+  const trackedUrl = trackedDoiUrl(ref);
+if (trackedUrl) lines.push(`DOI: ${trackedUrl}`);
 
   return lines.filter(Boolean).join("\n");
 }
@@ -76,7 +86,7 @@ function htmlText(ref, number = 1) {
   const title = escapeHtml(ref.title);
   const institution = escapeHtml(ref.institution);
   const authors = escapeHtml(authorDetails);
-  const doi = escapeHtml(ref.doi_url);
+  const doi = escapeHtml(trackedDoiUrl(ref));
 
   const linkedTitle = ref.doi_url
     ? `<a href="${doi}" style="color:inherit;text-decoration:none;"><strong>${title}</strong></a>`
@@ -143,7 +153,7 @@ function renderResults(items) {
       const number = String(sourceNumber).padStart(2, "0");
 
       const title = escapeHtml(ref.title);
-      const doi = escapeHtml(ref.doi_url);
+      const doi = escapeHtml(trackedDoiUrl(ref));
 
       const linkedTitle = ref.doi_url
         ? `<a href="${doi}" target="_blank" rel="noopener">${title}</a>`
