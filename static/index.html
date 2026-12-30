@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TEC Reference Generator</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="eyebrow">THE ERLENMEYER COLLECTIVE</div>
+      <h1>Reference Generator</h1>
+      <p class="intro">Turn DOI identifiers into publication reference blocks, powered by OpenAlex.</p>
+    </header>
+
+    <section class="panel input-panel">
+      <label for="dois">DOI input <span>One DOI per line · up to 50 at a time</span></label>
+      <textarea id="dois" placeholder="10.1038/s41568-019-0204-1&#10;10.1056/NEJMoa2107322"></textarea>
+      <div class="actions">
+        <div id="input-count" class="muted">0 DOI entries</div>
+        <div class="button-row">
+          <button id="clear" class="button secondary" type="button">Clear</button>
+          <button id="generate" class="button primary" type="button">Generate references</button>
+        </div>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="results-section" class="results-section" hidden>
+      <div class="results-heading">
+        <div>
+          <div class="eyebrow">OUTPUT</div>
+          <h2>Generated references</h2>
+        </div>
+        <button id="copy-all" class="button primary" type="button">Copy all</button>
+      </div>
+      <div id="results" class="results"></div>
+      <p class="footnote">Institution details are based on the first institution listed for the last author in OpenAlex. This is a metadata-based indicator, not necessarily the location where the research was conducted.</p>
+    </section>
+
+    <footer>TEC Reference Generator · 0.2</footer>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
