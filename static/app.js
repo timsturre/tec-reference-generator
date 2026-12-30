@@ -1,4 +1,4 @@
-console.log("TEC REFERENCE GENERATOR - VERSION TEST 0.3");
+console.log("TEC REFERENCE GENERATOR - VERSION TEST 0.4");
 const textarea = document.getElementById("dois");
 const count = document.getElementById("input-count");
 const statusEl = document.getElementById("status");
@@ -27,10 +27,42 @@ function trackedDoiUrl(ref) {
 
 
 function getDois() {
-  return textarea.value
-    .split(/\r?\n/)
-    .map(normalizeDoi)
-    .filter(Boolean);
+  const doiPattern = /10\.\d{4,9}\/[^\s<>"']+/gi;
+  const matches = textarea.value.match(doiPattern) || [];
+
+  const uniqueDois = new Map();
+
+  matches.forEach(match => {
+    let doi = match.trim();
+
+    // Remove trailing punctuation
+    doi = doi.replace(/[.,;:!?]+$/, "");
+
+    // Remove unmatched closing brackets from Markdown links
+    while (
+      doi.endsWith(")") &&
+      (doi.match(/\)/g) || []).length >
+      (doi.match(/\(/g) || []).length
+    ) {
+      doi = doi.slice(0, -1);
+    }
+
+    while (
+      doi.endsWith("]") &&
+      (doi.match(/\]/g) || []).length >
+      (doi.match(/\[/g) || []).length
+    ) {
+      doi = doi.slice(0, -1);
+    }
+
+    doi = normalizeDoi(doi);
+
+    if (doi) {
+      uniqueDois.set(doi.toLowerCase(), doi);
+    }
+  });
+
+  return Array.from(uniqueDois.values());
 }
 
 function updateCount() {
