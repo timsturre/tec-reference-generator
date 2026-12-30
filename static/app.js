@@ -1,4 +1,6 @@
-console.log("TEC REFERENCE GENERATOR - VERSION TEST 0.4");
+
+console.log("TEC REFERENCE GENERATOR - VERSION 0.5");
+
 const textarea = document.getElementById("dois");
 const count = document.getElementById("input-count");
 const statusEl = document.getElementById("status");
@@ -8,10 +10,20 @@ const resultsEl = document.getElementById("results");
 
 let currentResults = [];
 
+const requiredFields = ["title", "authors", "journal", "year"];
+
+const fieldLabels = {
+  title: "title",
+  authors: "authors",
+  journal: "journal",
+  year: "year"
+};
+
 function normalizeDoi(input) {
   let doi = input.trim();
   doi = doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
   doi = doi.replace(/^(?:dx\.)?doi\.org\//i, "");
+  doi = doi.replace(/^doi:\s*/i, "");
   doi = doi.replace(/[.,;!?]+$/, "");
   return doi.trim();
 }
@@ -19,26 +31,28 @@ function normalizeDoi(input) {
 function trackedDoiUrl(ref) {
   if (!ref.doi_url) return "";
 
-  const url = new URL(ref.doi_url);
-  url.searchParams.set("utm_source", "erlenmeyercollective.com");
-
-  return url.toString();
+  try {
+    const url = new URL(ref.doi_url);
+    url.searchParams.set(
+      "utm_source",
+      "erlenmeyercollective.com"
+    );
+    return url.toString();
+  } catch {
+    return ref.doi_url;
+  }
 }
-
 
 function getDois() {
   const doiPattern = /10\.\d{4,9}\/[^\s<>"']+/gi;
   const matches = textarea.value.match(doiPattern) || [];
-
   const uniqueDois = new Map();
 
   matches.forEach(match => {
     let doi = match.trim();
 
-    // Remove trailing punctuation
     doi = doi.replace(/[.,;:!?]+$/, "");
 
-    // Remove unmatched closing brackets from Markdown links
     while (
       doi.endsWith(")") &&
       (doi.match(/\)/g) || []).length >
@@ -89,46 +103,120 @@ function escapeHtml(value) {
   })[c]);
 }
 
+function cleanMetadata(value) {
+  const text = String(value ?? "").trim();
+
+  const unavailableValues = [
+    "Title not available",
+    "Authors not available",
+    "Journal not available",
+    "Year not available",
+    "Institution not available"
+  ];
+
+  return unavailableValues.includes(text) ? "" : text;
+}
+
+function prepareReference(ref) {
+  return {
+    ...ref,
+    title: cleanMetadata(ref.title),
+    authors: cleanMetadata(ref.authors),
+    journal: cleanMetadata(ref.journal),
+    year: cleanMetadata(ref.year),
+    institution: cleanMetadata(ref.institution),
+    doi_url: cleanMetadata(ref.doi_url),
+    manually_edited: false
+  };
+}
+
+function getMissingFields(ref) {
+  return requiredFields.filter(field => !String(ref[field] ?? "").trim());
+}
+
+function updateCardStatus(card, ref) {
+  const missing = getMissingFields(ref);
+  const badge = card.querySelector("[data-completion]");
+  const missingNote = card.querySelector("[data-missing]");
+  const editedNote = card.querySelector("[data-edited]");
+
+  if (!badge) return;
+
+  if (missing.length === 0) {
+    badge.textContent = "Complete";
+    badge.className = "completion-badge complete";
+    missingNote.textContent = "All essential metadata is available.";
+  } else {
+    badge.textContent = "Incomplete";
+    badge.className = "completion-badge incomplete";
+
+    const labels = missing.map(field => fieldLabels[field]);
+    missingNote.textContent = `Missing: ${labels.join(", ")}`;
+  }
+
+  editedNote.hidden = !ref.manually_edited;
+
+  card.querySelectorAll("[data-field]").forEach(input => {
+    const field = input.dataset.field;
+    const isMissing = requiredFields.includes(field) &&
+      !String(ref[field] ?? "").trim();
+
+    input.classList.toggle("field-missing", isMissing);
+    input.closest(".edit-field")?.classList.toggle(
+      "is-missing",
+      isMissing
+    );
+  });
+}
+
 function plainText(ref, number = 1) {
+  const title = ref.title.trim() || "Untitled source";
+
   const authorDetails = [
     ref.authors,
     [ref.journal, ref.year].filter(Boolean).join(", ")
   ].filter(Boolean).join(" · ");
 
   const lines = [
-    `${String(number).padStart(2, "0")}. ${ref.title}`,
+    `${String(number).padStart(2, "0")}. ${title}`,
     ref.institution,
     authorDetails
   ];
 
- const trackedUrl = trackedDoiUrl(ref);
-if (trackedUrl) lines.push(`DOI: ${trackedUrl}`);
+  if (ref.doi_url) {
+    lines.push(`DOI: ${trackedDoiUrl(ref)}`);
+  }
+
   return lines.filter(Boolean).join("\n");
 }
 
 function htmlText(ref, number = 1) {
-  const authorDetails = [
-    ref.authors,
-    [ref.journal, ref.year].filter(Boolean).join(", ")
-  ].filter(Boolean).join(" · ");
-
-  const title = escapeHtml(ref.title);
+  const title = escapeHtml(ref.title.trim() || "Untitled source");
   const institution = escapeHtml(ref.institution);
-  const authors = escapeHtml(authorDetails);
-  const doi = escapeHtml(trackedDoiUrl(ref));
+  const authors = escapeHtml(ref.authors);
+  const journalYear = escapeHtml(
+    [ref.journal, ref.year].filter(Boolean).join(", ")
+  );
+
+  const trackedUrl = escapeHtml(trackedDoiUrl(ref));
 
   const linkedTitle = ref.doi_url
-    ? `<a href="${doi}" style="color:inherit;text-decoration:none;"><strong>${title}</strong></a>`
+    ? `<a href="${trackedUrl}" style="color:inherit;text-decoration:none;"><strong>${title}</strong></a>`
     : `<strong>${title}</strong>`;
 
+  const authorDetails = [
+    authors,
+    journalYear
+  ].filter(Boolean).join(" · ");
+
   return `
-  <p style="margin:0 0 12px 0; line-height:1.45;">
-    <span style="color:#999999;">${String(number).padStart(2, "0")}.</span>
-    ${linkedTitle}<br>
-    ${institution ? `${institution}<br>` : ""}
-    ${authors ? `<em>${authors}</em>` : ""}
-  </p>
-`;
+    <p style="margin:0 0 12px 0; line-height:1.45;">
+      <span style="color:#999999;">${String(number).padStart(2, "0")}.</span>
+      ${linkedTitle}<br>
+      ${institution ? `${institution}<br>` : ""}
+      ${authorDetails ? `<em>${authorDetails}</em>` : ""}
+    </p>
+  `;
 }
 
 async function copyRichText(refs, startNumber = 1) {
@@ -138,17 +226,35 @@ async function copyRichText(refs, startNumber = 1) {
 
   const html = refs
     .map((ref, index) => htmlText(ref, startNumber + index))
-    .join('<hr style="border:0;border-top:1px solid #dddddd;margin:16px 0;">');
+    .join(
+      '<hr style="border:0;border-top:1px solid #dddddd;margin:16px 0;">'
+    );
 
   if (navigator.clipboard && window.ClipboardItem) {
     const item = new ClipboardItem({
       "text/html": new Blob([html], { type: "text/html" }),
       "text/plain": new Blob([plain], { type: "text/plain" })
     });
+
     await navigator.clipboard.write([item]);
   } else {
     await navigator.clipboard.writeText(plain);
   }
+}
+
+function createEditableField(label, field, value, placeholder = "") {
+  return `
+    <div class="edit-field">
+      <label for="field-${field}">${label}</label>
+      <input
+        id="field-${field}"
+        type="text"
+        data-field="${field}"
+        value="${escapeHtml(value)}"
+        placeholder="${escapeHtml(placeholder)}"
+      >
+    </div>
+  `;
 }
 
 function renderResults(items) {
@@ -157,46 +263,113 @@ function renderResults(items) {
 
   items.forEach((ref, index) => {
     const card = document.createElement("article");
-    card.className = `reference-card${ref.error ? " error" : ""}`;
 
     if (ref.error) {
+      card.className = "reference-card error";
       card.innerHTML = `
         <strong>${escapeHtml(ref.requested_doi || "DOI")}</strong>
-        ${escapeHtml(ref.error)}
+        <p>${escapeHtml(ref.error)}</p>
       `;
-    } else {
-      sourceNumber++;
-      const number = String(sourceNumber).padStart(2, "0");
-      const authorDetails = [
-        ref.authors,
-        [ref.journal, ref.year].filter(Boolean).join(", ")
-      ].filter(Boolean).join(" · ");
-
-      const title = escapeHtml(ref.title);
-      const doi = escapeHtml(trackedDoiUrl(ref));
-      const linkedTitle = ref.doi_url
-        ? `<a href="${doi}" target="_blank" rel="noopener">${title}</a>`
-        : title;
-
-      card.innerHTML = `
-        <div class="ref-number">${number}</div>
-        <h3 class="ref-title">${linkedTitle}</h3>
-        <div class="ref-institution">${escapeHtml(ref.institution)}</div>
-        <div class="ref-authors">${escapeHtml(authorDetails)}</div>
-        <div class="card-actions">
-          <button class="button secondary small-button" data-copy="${index}" type="button">
-            Copy reference
-          </button>
-        </div>
-      `;
+      resultsEl.appendChild(card);
+      return;
     }
+
+    sourceNumber++;
+
+    card.className = "reference-card";
+
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="ref-number">
+          ${String(sourceNumber).padStart(2, "0")}
+        </span>
+
+        <div class="card-status">
+          <span data-completion class="completion-badge"></span>
+          <span data-edited class="edited-note" hidden>
+            Manually edited
+          </span>
+        </div>
+      </div>
+
+      <div class="edit-fields">
+        ${createEditableField(
+          "Title *",
+          "title",
+          ref.title,
+          "Publication title"
+        )}
+
+        ${createEditableField(
+          "Authors / organisation",
+          "authors",
+          ref.authors,
+          "Authors or organisation"
+        )}
+
+        <div class="edit-grid">
+          ${createEditableField(
+            "Journal / publisher",
+            "journal",
+            ref.journal,
+            "Journal or publisher"
+          )}
+
+          ${createEditableField(
+            "Year",
+            "year",
+            ref.year,
+            "Publication year"
+          )}
+        </div>
+
+        ${createEditableField(
+          "Institution",
+          "institution",
+          ref.institution,
+          "Optional"
+        )}
+
+        ${createEditableField(
+          "DOI / URL",
+          "doi_url",
+          ref.doi_url,
+          "https://doi.org/..."
+        )}
+      </div>
+
+      <div class="missing-note" data-missing></div>
+
+      <div class="card-actions">
+        <button
+          class="button secondary small-button"
+          data-copy="${index}"
+          type="button"
+        >
+          Copy reference
+        </button>
+      </div>
+    `;
+
     resultsEl.appendChild(card);
+
+    updateCardStatus(card, ref);
+
+    card.querySelectorAll("[data-field]").forEach(input => {
+      input.addEventListener("input", () => {
+        const field = input.dataset.field;
+        ref[field] = input.value.trim();
+        ref.manually_edited = true;
+        updateCardStatus(card, ref);
+      });
+    });
   });
 
   resultsEl.querySelectorAll("[data-copy]").forEach(button => {
     button.addEventListener("click", async () => {
       const index = Number(button.dataset.copy);
       const ref = currentResults[index];
+
       const number = currentResults
         .slice(0, index + 1)
         .filter(item => !item.error).length;
@@ -205,7 +378,8 @@ function renderResults(items) {
         await copyRichText([ref], number);
         button.textContent = "Copied";
       } catch (error) {
-        statusEl.textContent = `Could not copy reference: ${error.message}`;
+        statusEl.textContent =
+          `Could not copy reference: ${error.message}`;
       }
 
       setTimeout(() => {
@@ -222,14 +396,18 @@ generateButton.addEventListener("click", async () => {
     statusEl.textContent = "Enter at least one DOI.";
     return;
   }
+
   if (dois.length > 50) {
-    statusEl.textContent = "Please enter no more than 50 DOIs at a time.";
+    statusEl.textContent =
+      "Please enter no more than 50 DOIs at a time.";
     return;
   }
 
   generateButton.disabled = true;
   generateButton.textContent = "Retrieving…";
-  statusEl.textContent = `Retrieving ${dois.length} publication${dois.length === 1 ? "" : "s"} from OpenAlex…`;
+
+  statusEl.textContent =
+    `Retrieving ${dois.length} publication${dois.length === 1 ? "" : "s"} from OpenAlex…`;
 
   try {
     const response = await fetch("/api/references", {
@@ -237,21 +415,39 @@ generateButton.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ dois })
     });
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`);
+    }
 
     const data = await response.json();
-    currentResults = data.results || [];
+
+    currentResults = (data.results || []).map(ref =>
+      ref.error ? ref : prepareReference(ref)
+    );
+
     renderResults(currentResults);
     resultsSection.hidden = false;
 
     const failed = currentResults.filter(item => item.error).length;
-    statusEl.textContent =
-      `${currentResults.length - failed} reference(s) retrieved` +
-      `${failed ? ` · ${failed} issue(s)` : ""}.`;
+    const valid = currentResults.length - failed;
+    const incomplete = currentResults.filter(
+      item => !item.error && getMissingFields(item).length > 0
+    ).length;
 
-    resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    statusEl.textContent =
+      `${valid} reference(s) retrieved` +
+      `${incomplete ? ` · ${incomplete} incomplete` : ""}` +
+      `${failed ? ` · ${failed} retrieval issue(s)` : ""}.`;
+
+    resultsSection.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+
   } catch (error) {
-    statusEl.textContent = `Could not generate references: ${error.message}`;
+    statusEl.textContent =
+      `Could not generate references: ${error.message}`;
   } finally {
     generateButton.disabled = false;
     generateButton.textContent = "Generate references";
@@ -260,14 +456,17 @@ generateButton.addEventListener("click", async () => {
 
 document.getElementById("copy-all").addEventListener("click", async () => {
   const valid = currentResults.filter(item => !item.error);
+
   if (!valid.length) return;
 
   const button = document.getElementById("copy-all");
+
   try {
     await copyRichText(valid);
     button.textContent = "Copied";
   } catch (error) {
-    statusEl.textContent = `Could not copy references: ${error.message}`;
+    statusEl.textContent =
+      `Could not copy references: ${error.message}`;
   }
 
   setTimeout(() => {
